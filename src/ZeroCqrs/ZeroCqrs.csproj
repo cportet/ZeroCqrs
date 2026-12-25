@@ -9,7 +9,8 @@
 		<!-- Deterministic, source-linked builds when packing in GitHub Actions -->
 		<ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
 		<PackageId>cportetdev.ZeroCqrs</PackageId>
-		<Version>1.0.0</Version>
+		<!-- Placeholder for local builds: the published version comes from the git tag (publish.yml, -p:Version) -->
+		<Version>0.0.0-local</Version>
 		<Authors>cportetdev</Authors>
 		<Description>Ultra-light CQRS bus for .NET – minimum dependencies</Description>
 		<PackageTags>cqrs;lightweight</PackageTags>
