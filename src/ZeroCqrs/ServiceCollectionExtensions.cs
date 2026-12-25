@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace ZeroCqrs;
 
@@ -11,8 +12,9 @@ namespace ZeroCqrs;
 /// Registers the ZeroCqrs buses and scans assemblies for handlers.
 /// </summary>
 /// <remarks>
-/// Buses and handlers are registered as scoped. Each message type must have exactly one handler;
-/// an interface already registered before the call is kept. Calling the methods several times is safe.
+/// Buses and handlers are registered as scoped. Each message type must have exactly one handler,
+/// including across several calls scanning different assemblies; a handler you registered yourself
+/// before the call is kept. Scanning the same assembly again is safe.
 /// Without marker type, the entry assembly of the application is scanned.
 /// </remarks>
 public static class ServiceCollectionExtensions
@@ -86,20 +88,30 @@ public static class ServiceCollectionExtensions
     {
         var assemblies = markerTypes?.Length > 0
             ? markerTypes.Select(t => t.Assembly).Distinct()
-            : [Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly()];
+            : [Assembly.GetEntryAssembly() ?? throw new InvalidOperationException(
+                "No entry assembly to scan for handlers. " +
+                "Pass a type of the assembly that contains them, e.g. AddZeroCqrs(typeof(Program)).")];
 
         RegisterHandlerTypes(services, assemblies.SelectMany(GetLoadableTypes), isHandlerInterfacePredicate);
     }
 
+    // Handlers found by the scans of each service collection, across calls: lets a later scan
+    // detect a conflicting handler without mistaking the user's own registrations for scanned ones.
+    private static readonly ConditionalWeakTable<IServiceCollection, Dictionary<Type, Type>> ScannedHandlers = new();
+
     // Registers each closed handler interface found on the candidate types.
     // - open generic types are skipped (they cannot be registered as closed services);
-    // - two scanned types handling the same message is an error (instead of "last one wins");
-    // - an interface already registered (previous call, or the user's own registration) is kept.
+    // - two scanned types handling the same message is an error, within one call or across calls
+    //   (instead of "last one wins" or "first one wins");
+    // - scanning the same handler again is a no-op;
+    // - an interface the user registered before the scan is kept.
     internal static void RegisterHandlerTypes(
         IServiceCollection services,
         IEnumerable<Type> candidateTypes,
         Func<Type, bool> isHandlerInterfacePredicate)
     {
+        var scanned = ScannedHandlers.GetValue(services, static _ => new Dictionary<Type, Type>());
+
         var registrations = candidateTypes
             .Where(t => t is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false })
             .SelectMany(t => t.GetInterfaces()
@@ -109,8 +121,13 @@ public static class ServiceCollectionExtensions
 
         foreach (var group in registrations)
         {
-            var implementations = group.Select(r => r.Implementation).Distinct().ToArray();
-            if (implementations.Length > 1)
+            var implementations = group.Select(r => r.Implementation).Distinct().ToList();
+            if (scanned.TryGetValue(group.Key, out var previous) && !implementations.Contains(previous))
+            {
+                implementations.Insert(0, previous);
+            }
+
+            if (implementations.Count > 1)
             {
                 throw new InvalidOperationException(
                     $"Several handlers found for '{group.Key}': " +
@@ -118,6 +135,7 @@ public static class ServiceCollectionExtensions
                     "A message must have exactly one handler.");
             }
 
+            scanned[group.Key] = implementations[0];
             services.TryAddScoped(group.Key, implementations[0]);
         }
     }

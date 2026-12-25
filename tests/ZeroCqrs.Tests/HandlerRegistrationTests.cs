@@ -59,6 +59,50 @@ public class HandlerRegistrationTests
     }
 
     [Fact]
+    public void TwoHandlersFromSeparateScansShouldThrow()
+    {
+        var services = new ServiceCollection();
+        ServiceCollectionExtensions.RegisterHandlerTypes(
+            services, [typeof(DuplicateCommandHandler<int>)], IsCommandHandler);
+
+        // e.g. AddZeroCqrs(typeof(A)) then AddZeroCqrs(typeof(B)), each assembly with its own handler
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            ServiceCollectionExtensions.RegisterHandlerTypes(
+                services, [typeof(DuplicateCommandHandler<string>)], IsCommandHandler));
+
+        Assert.Contains(typeof(DuplicateCommandHandler<int>).FullName!, ex.Message);
+        Assert.Contains(typeof(DuplicateCommandHandler<string>).FullName!, ex.Message);
+    }
+
+    [Fact]
+    public void ScanningTheSameHandlerAgainShouldBeANoOp()
+    {
+        var services = new ServiceCollection();
+
+        ServiceCollectionExtensions.RegisterHandlerTypes(
+            services, [typeof(DuplicateCommandHandler<int>)], IsCommandHandler);
+        ServiceCollectionExtensions.RegisterHandlerTypes(
+            services, [typeof(DuplicateCommandHandler<int>)], IsCommandHandler);
+
+        var descriptor = Assert.Single(services);
+        Assert.Equal(typeof(DuplicateCommandHandler<int>), descriptor.ImplementationType);
+    }
+
+    [Fact]
+    public void ScansOfDifferentCollectionsShouldBeIndependent()
+    {
+        var first = new ServiceCollection();
+        var second = new ServiceCollection();
+
+        ServiceCollectionExtensions.RegisterHandlerTypes(
+            first, [typeof(DuplicateCommandHandler<int>)], IsCommandHandler);
+        ServiceCollectionExtensions.RegisterHandlerTypes(
+            second, [typeof(DuplicateCommandHandler<string>)], IsCommandHandler);
+
+        Assert.Equal(typeof(DuplicateCommandHandler<string>), Assert.Single(second).ImplementationType);
+    }
+
+    [Fact]
     public async Task BusShouldResolveFromScopeWithScopeValidation()
     {
         var services = new ServiceCollection();
