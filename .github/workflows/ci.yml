@@ -16,11 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # SDK 10 builds every target (net8.0, net9.0, net10.0) and reads the .slnx
+      # SDK 11 builds every target and reads the .slnx; the .NET 10 runtime runs the net10.0 tests
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Restore
         run: dotnet restore
