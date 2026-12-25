@@ -5,22 +5,7 @@ namespace ZeroCqrs.Tests;
 public class ServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddZeroCqrsWithoutParametersShouldScanCallingAssembly()
-    {
-        var services = new ServiceCollection();
-
-        services.AddZeroCqrs();
-
-        var provider = services.BuildServiceProvider();
-        var queryBus = provider.GetService<IZeroQueryBus>();
-        var commandBus = provider.GetService<IZeroCommandBus>();
-
-        Assert.NotNull(queryBus);
-        Assert.NotNull(commandBus);
-    }
-
-    [Fact]
-    public void AddZeroCqrsWithMarkerTypeShouldScanOnlyThatAssembly()
+    public void AddZeroCqrsWithMarkerTypeShouldRegisterBusesAndHandlersOfThatAssembly()
     {
         var services = new ServiceCollection();
 
@@ -29,33 +14,37 @@ public class ServiceCollectionExtensionsTests
         var provider = services.BuildServiceProvider();
         Assert.NotNull(provider.GetService<IZeroQueryBus>());
         Assert.NotNull(provider.GetService<IZeroCommandBus>());
+        Assert.Contains(services, d => d.ServiceType == typeof(IZeroQueryHandler<DummyQuery, string>));
+        Assert.Contains(services, d => d.ServiceType == typeof(IZeroCommandHandler<DummyCommand, string>));
     }
 
     [Fact]
-    public void AddZeroCqrsWithoutTypeShouldScanEntryAssembly()
+    public void AddZeroCqrsWithoutTypeShouldScanEntryAssemblyOnly()
     {
         var services = new ServiceCollection();
 
         services.AddZeroCqrs();
 
+        // The buses are registered, but the entry assembly is the test host, not this assembly:
+        // its handlers are not found. This is why a marker type is recommended.
         var provider = services.BuildServiceProvider();
         Assert.NotNull(provider.GetService<IZeroQueryBus>());
         Assert.NotNull(provider.GetService<IZeroCommandBus>());
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(IZeroQueryHandler<DummyQuery, string>));
     }
 
     [Fact]
-    public void AddZeroCqrsWithMultipleMarkersShouldScanDistinctAssemblies()
+    public void AddZeroCqrsWithMultipleMarkersShouldScanEachAssemblyOnce()
     {
         var services = new ServiceCollection();
 
         services.AddZeroCqrs(
             typeof(ServiceCollectionExtensionsTests),
-            typeof(ServiceCollection)
-        );
+            typeof(DummyQuery), // same assembly as above
+            typeof(ServiceCollection)); // an assembly without handlers
 
-        var provider = services.BuildServiceProvider();
-        Assert.NotNull(provider.GetService<IZeroQueryBus>());
-        Assert.NotNull(provider.GetService<IZeroCommandBus>());
+        Assert.Single(services, d => d.ServiceType == typeof(IZeroQueryHandler<DummyQuery, string>));
+        Assert.Single(services, d => d.ServiceType == typeof(IZeroCommandHandler<DummyCommand, string>));
     }
 
     [Fact]
